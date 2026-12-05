@@ -29,6 +29,19 @@ IMAGE_MIN_PIXELS = 256 * 28 * 28
 IMAGE_MAX_PIXELS = 512 * 28 * 28  # ~480 vision tokens for a 768x768 drawing; dimension numbers stay readable
 
 
+MODEL_ID = "Qwen/Qwen2.5-VL-3B-Instruct"
+
+
+def load_processor(model_id: str = MODEL_ID):
+    """Processor with the image budget above and left padding for batched generation."""
+    from transformers import AutoProcessor
+
+    proc = AutoProcessor.from_pretrained(model_id)
+    proc.image_processor.size = {"shortest_edge": IMAGE_MIN_PIXELS, "longest_edge": IMAGE_MAX_PIXELS}
+    proc.tokenizer.padding_side = "left"
+    return proc
+
+
 def trl_prompt() -> list[dict]:
     """Conversational prompt for TRL; the trainer inserts the dataset's `image` before the user text."""
     return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": USER_PROMPT}]
