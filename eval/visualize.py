@@ -3,7 +3,7 @@
     python -m eval.visualize --models base exp2_shaped --n 5
 
 Rows are picked per template where the last model gains the most IoU over the first
-(or the best samples if only one model is given). Shapes are re-executed in the sandbox
+(or the best sample per template if only one model is given). Shapes are re-executed in the sandbox
 and shown centred, at one scale per row.
 """
 
@@ -14,27 +14,15 @@ from pathlib import Path
 
 import numpy as np
 import trimesh
-from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 from PIL import Image
 
 from env.cad_executor import execute
+from eval.render3d import render
 from eval.style import TEXT, TEXT_2, color, label, plt, setup
 
 ROOT = Path(__file__).resolve().parents[1]
-LIGHT = np.array([0.4, -0.6, 0.7]) / np.linalg.norm([0.4, -0.6, 0.7])
-
-
-def shade(hex_color: str, normals: np.ndarray) -> np.ndarray:
-    base = np.array([int(hex_color[i : i + 2], 16) / 255 for i in (1, 3, 5)])
-    k = 0.45 + 0.55 * np.clip(normals @ LIGHT, 0, 1)
-    return np.clip(base[None, :] * k[:, None] + 0.12 * (1 - k[:, None]), 0, 1)
-
-
-def draw_mesh(ax, mesh, hex_color: str, lim: float) -> None:
-    tris = mesh.vertices[mesh.faces]
-    ax.add_collection3d(Poly3DCollection(tris, facecolors=shade(hex_color, mesh.face_normals), edgecolor="none"))
-    for setter in (ax.set_xlim, ax.set_ylim, ax.set_zlim):
-        setter(-lim, lim)
+TEMPLATE_NAMES = {"box": "Box", "cylinder": "Cylinder", "block_with_hole": "Block with hole",
+                  "l_bracket": "L-bracket", "flange": "Flange"}
 
 
 def pick_rows(evals: dict, n: int) -> list[str]:
@@ -44,7 +32,7 @@ def pick_rows(evals: dict, n: int) -> list[str]:
     best = {}
     for r in last:
         gain = r["metrics"]["iou"] - (by_id[r["id"]]["metrics"]["iou"] if len(names) > 1 else 0)
-        if r["metrics"]["iou"] >= 0.5 and gain > best.get(r["template"], (None, -9))[1]:
+        if (len(names) == 1 or r["metrics"]["iou"] >= 0.5) and gain > best.get(r["template"], (None, -9))[1]:
             best[r["template"]] = (r["id"], gain)
     rows = sorted(best.values(), key=lambda t: -t[1])
     return sorted(i for i, _ in rows[:n])
@@ -67,52 +55,49 @@ def main() -> None:
     meta = {json.loads(l)["id"]: json.loads(l) for l in open(data_dir / "index.jsonl")}
 
     cols = 2 + len(args.models)
-    fig = plt.figure(figsize=(3.2 * cols, 3.2 * len(ids)))
+    fig, axes = plt.subplots(len(ids), cols, figsize=(3.0 * cols, 3.25 * len(ids)), squeeze=False,
+                             gridspec_kw={"wspace": 0.04, "hspace": 0.22})
+    for ax in axes.flat:
+        ax.set_axis_off()
     with tempfile.TemporaryDirectory() as tmp:
         for row, sid in enumerate(ids):
-            ax = fig.add_subplot(len(ids), cols, row * cols + 1)
+            ax = axes[row, 0]
             ax.imshow(Image.open(data_dir / meta[sid]["image"]))
-            ax.set_axis_off()
-            if row == 0:
-                ax.set_title("Input drawing", fontsize=12, color=TEXT)
+            ax.text(-0.03, 0.5, TEMPLATE_NAMES.get(meta[sid]["template"], meta[sid]["template"]),
+                    transform=ax.transAxes, rotation=90, ha="right", va="center", fontsize=12, color=TEXT)
 
-            meshes = {}
+            gt_step = str(data_dir / meta[sid]["gt_step"])
+            d = Path(tmp) / sid
+            d.mkdir()
+            assert execute(meta[sid]["gt_code"], gt_step, export_dir=str(d))["valid_solid"]
+            panels = {"gt": (trimesh.load(d / "gt.stl"), None)}
             for m in args.models:
-                d = Path(tmp) / m / sid
-                d.mkdir(parents=True)
-                met = execute(recs[m][sid]["code"], str(data_dir / meta[sid]["gt_step"]), export_dir=str(d))
-                if met["valid_solid"] and (d / "pred.stl").exists():
-                    meshes[m] = (trimesh.load(d / "pred.stl"), met["iou"])
-                else:
-                    meshes[m] = (None, 0.0)
-                if "gt" not in meshes:
-                    gt_ref = execute(meta[sid]["gt_code"], str(data_dir / meta[sid]["gt_step"]), export_dir=str(d))
-                    assert gt_ref["valid_solid"]
-                    meshes["gt"] = (trimesh.load(d / "gt.stl"), 1.0)
-            gt_mesh = meshes["gt"][0]
-            lim = 0.6 * np.abs(gt_mesh.vertices).max() * 2
-            for m, (mesh, _) in meshes.items():
-                if mesh is not None:
-                    lim = max(lim, min(0.6 * np.abs(mesh.vertices).max() * 2, 3 * lim))
+                (d / "pred.stl").unlink(missing_ok=True)  # never show a mesh left by an earlier run
+                met = execute(recs[m][sid]["code"], gt_step, export_dir=str(d))
+                ok = met["valid_solid"] and (d / "pred.stl").exists()
+                panels[m] = (trimesh.load(d / "pred.stl") if ok else None, met)
 
-            for c, m in enumerate(["gt"] + args.models):
-                ax = fig.add_subplot(len(ids), cols, row * cols + 2 + c, projection="3d")
-                ax.view_init(elev=24, azim=-58)
-                ax.set_axis_off()
-                ax.set_box_aspect((1, 1, 1))
-                mesh, iou = meshes[m]
+            # one scale per row; a much larger prediction may be clipped
+            r_gt = np.linalg.norm(panels["gt"][0].vertices, axis=1).max()
+            radius = max([r_gt] + [min(np.linalg.norm(mesh.vertices, axis=1).max(), 1.5 * r_gt)
+                                   for mesh, _ in panels.values() if mesh is not None])
+
+            for c, (m, (mesh, met)) in enumerate(panels.items()):
+                ax = axes[row, c + 1]
                 if mesh is not None:
-                    draw_mesh(ax, mesh, color(m), lim / 2 * 1.05)
-                    sub = "" if m == "gt" else f"IoU {iou:.2f}"
+                    ax.imshow(render(mesh, color(m), radius, size=520))
                 else:
-                    ax.text2D(0.5, 0.5, "no valid solid", transform=ax.transAxes, ha="center", va="center",
-                              fontsize=11, color=TEXT_2)
-                    sub = "IoU 0.00"
-                head = label(m) if row == 0 else ""
-                ax.set_title(f"{head}\n{sub}" if head else sub, fontsize=11, color=TEXT)
+                    err = (met["error"] or "").split(":")[0]
+                    ax.imshow(np.ones((520, 520, 3)))
+                    ax.text(0.5, 0.5, "no valid solid" + (f"\n({err})" if err else ""), transform=ax.transAxes,
+                            ha="center", va="center", fontsize=11, color=TEXT_2, linespacing=1.6)
+                if met is not None:
+                    ax.text(0.5, -0.02, f"IoU {met['iou']:.2f}", transform=ax.transAxes, ha="center", va="top",
+                            fontsize=11, color=TEXT)
+        for c, name in enumerate(["Input drawing", label("gt")] + [label(m) for m in args.models]):
+            axes[0, c].set_title(name, fontsize=12, color=TEXT, pad=8)
     out = Path(args.out) if args.out else ROOT / "outputs" / "figures" / f"qualitative_{'_vs_'.join(args.models)}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
-    fig.tight_layout()
     fig.savefig(out)
     print(out, ids)
 
