@@ -148,8 +148,11 @@ def main() -> None:
     )
     (out_dir).mkdir(parents=True, exist_ok=True)
     (out_dir / "run_args.json").write_text(json.dumps(vars(args), indent=1))
+    t0 = time.time()
     trainer.train()
     trainer.save_model(str(out_dir / "final"))
+    print(f"done: {trainer.state.global_step} steps in {(time.time() - t0) / 3600:.2f} h, "
+          f"peak GPU memory {torch.cuda.max_memory_allocated() / 1e9:.1f} GB")
 
 
 if __name__ == "__main__":
