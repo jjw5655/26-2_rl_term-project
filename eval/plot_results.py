@@ -16,11 +16,12 @@ from eval.style import TEXT, TEXT_2, color, label, plt, setup
 ROOT = Path(__file__).resolve().parents[1]
 FIG_DIR = ROOT / "outputs" / "figures"
 
+# (tag, title, optional dashed reference line)
 CURVES = [
-    ("train/cad/iou", "Mean 3D IoU (training rollouts)"),
-    ("train/cad/valid_rate", "Valid solid rate"),
-    ("train/cad/shaped_reward", "Shaped reward"),
-    ("train/kl", "KL to base model"),
+    ("train/cad/iou", "Mean 3D IoU (training rollouts)", None),
+    ("train/cad_iou/cylinder", "3D IoU on cylinder drawings (dashed: a box, π/4)", np.pi / 4),
+    ("train/cad/valid_rate", "Valid solid rate", None),
+    ("train/entropy", "Policy entropy (nats / token)", None),
 ]
 
 
@@ -42,10 +43,29 @@ def ema(y: np.ndarray, alpha: float = 0.9) -> np.ndarray:
     return np.array(out)
 
 
+def end_labels(ax, ends: list[tuple[float, float]], min_gap: float = 0.07) -> None:
+    """Value labels at the line ends, pushed apart vertically when ends sit close together."""
+    lo, hi = ax.get_ylim()
+    gap = min_gap * (hi - lo)
+    x_span = np.ptp(ax.get_xlim())
+    placed: list[tuple[float, float]] = []
+    for x, y in sorted(ends, key=lambda e: e[1]):
+        ty = y
+        for px, py in placed:
+            if abs(px - x) < 0.15 * x_span and ty - py < gap:
+                ty = py + gap
+        placed.append((x, ty))
+        ax.annotate(f"{y:.2f}", (x, y), xytext=(x + 0.015 * x_span, ty), textcoords="data",
+                    va="center", fontsize=10, color=TEXT)
+    if placed and max(t for _, t in placed) > hi - 0.5 * gap:  # make room rather than run into the title
+        ax.set_ylim(lo, max(t for _, t in placed) + 0.6 * gap)
+
+
 def plot_curves(runs: list[str]) -> Path:
     data = {r: read_scalars(r) for r in runs}
-    fig, axes = plt.subplots(2, 2, figsize=(11, 6.5))
-    for ax, (tag, title) in zip(axes.flat, CURVES):
+    fig, axes = plt.subplots(2, 2, figsize=(11, 6.8))
+    for ax, (tag, title, ref) in zip(axes.flat, CURVES):
+        ends = []
         for r in runs:
             if tag not in data[r]:
                 continue
@@ -53,16 +73,18 @@ def plot_curves(runs: list[str]) -> Path:
             ax.plot(x, y, color=color(r), lw=0.8, alpha=0.18)
             ys = ema(y)
             ax.plot(x, ys, color=color(r), lw=2, solid_capstyle="round", label=label(r))
-            ax.plot(x[-1], ys[-1], "o", ms=6, color=color(r), mec="white", mew=1.5)
-            ax.annotate(f"{ys[-1]:.2f}", (x[-1], ys[-1]), xytext=(6, 0), textcoords="offset points",
-                        va="center", fontsize=10, color=TEXT)
+            ax.plot(x[-1], ys[-1], "o", ms=6, color=color(r), mec="white", mew=1.5, zorder=3)
+            ends.append((x[-1], ys[-1]))
         ax.set_title(title, loc="left", fontsize=12, color=TEXT)
         ax.set_xlabel("optimizer step")
-        ax.margins(x=0.08)
-    axes[0, 0].legend(loc="upper left", fontsize=10)
-    fig.suptitle("GRPO training on drawing → CadQuery (EMA-smoothed, raw values faint)", x=0.01, ha="left",
-                 fontsize=13, color=TEXT)
-    fig.tight_layout()
+        ax.margins(x=0.1)
+        if ref is not None:
+            ax.axhline(ref, color=TEXT_2, lw=1, ls=(0, (4, 3)), zorder=1)
+        end_labels(ax, ends)
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=len(runs), fontsize=10, bbox_to_anchor=(0.5, -0.01))
+    fig.suptitle("GRPO training (EMA-smoothed, raw values faint)", x=0.01, ha="left", fontsize=13, color=TEXT)
+    fig.tight_layout(rect=(0, 0.05, 1, 1))
     path = FIG_DIR / "training_curves.png"
     fig.savefig(path)
     plt.close(fig)
@@ -91,9 +113,9 @@ def plot_test(evals: list[str]) -> list[Path]:
     fig, ax = plt.subplots(figsize=(9, 4.2))
     grouped_bars(ax, [m for m, _ in metrics], evals, {e: summ[e]["all"] for e in evals}, "{:.2f}")
     ax.set_xticklabels([t for _, t in metrics])
-    ax.set_ylim(0, 1.08)
+    ax.set_ylim(0, 1.1)
     ax.set_title("Test set (100 unseen drawings), greedy decoding", loc="left", fontsize=12)
-    ax.legend(loc="upper left", fontsize=10, ncol=min(len(evals), 3))
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.1), fontsize=10, ncol=len(evals))
     path = FIG_DIR / "test_metrics.png"
     fig.savefig(path)
     plt.close(fig)
@@ -103,9 +125,9 @@ def plot_test(evals: list[str]) -> list[Path]:
     fig, ax = plt.subplots(figsize=(10, 4.2))
     grouped_bars(ax, templates, evals, {e: {t: summ[e][t]["mean_iou"] for t in templates} for e in evals}, "{:.2f}")
     ax.set_xticklabels([t.replace("_", " ") for t in templates])
-    ax.set_ylim(0, 1.08)
+    ax.set_ylim(0, 1.1)
     ax.set_title("Mean 3D IoU per shape template (test set)", loc="left", fontsize=12)
-    ax.legend(loc="upper right", fontsize=10, ncol=min(len(evals), 3))
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.1), fontsize=10, ncol=len(evals))
     path = FIG_DIR / "test_iou_per_template.png"
     fig.savefig(path)
     plt.close(fig)
