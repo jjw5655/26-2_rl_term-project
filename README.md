@@ -26,10 +26,17 @@ python -m tests.test_env
 # 3. zero-shot baseline -> outputs/eval/base.json
 CUDA_VISIBLE_DEVICES=0 python -m eval.evaluate --name base
 
-# 4. GRPO runs, one GPU each (~19 GB per run), stop after <max_hours>
-scripts/run_experiments.sh 8 0 1 2 3
+# 4. GRPO from the base model, one GPU each (~20-25 GB per run), stop after <max_hours>
+scripts/run_experiments.sh 7 0 1 2 3
 tensorboard --logdir outputs
 
-# 5. test-set evaluation of every run + slide figures -> outputs/figures/
+# 5. SFT warm start on 50 ground-truth programs (~1 min), then GRPO from it
+scripts/run_sft_experiments.sh 5 0 1 2 3
+
+# 6. test-set evaluation of every run + slide figures -> outputs/figures/
 scripts/eval_all.sh 0
 ```
+
+GRPO from the base model learns to read the dimensions but settles on a box for every
+drawing; starting from the SFT policy fixes cylinders and flanges. Results and analysis:
+[docs/](docs/term_project_plan_vlm_rl_for_2d_to_3d_b_rep_generation.md).

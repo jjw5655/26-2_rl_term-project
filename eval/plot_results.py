@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 
+from eval.evaluate import summarize
 from eval.style import TEXT, TEXT_2, color, label, plt, setup
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -105,11 +106,14 @@ def grouped_bars(ax, groups: list[str], models: list[str], values: dict, fmt: st
     ax.grid(axis="x", visible=False)
 
 
-def plot_test(evals: list[str]) -> list[Path]:
-    summ = {e: json.load(open(ROOT / "outputs" / "eval" / f"{e}.json"))["summary"] for e in evals}
+def plot_test(evals: list[str], table: list[str] | None = None) -> list[Path]:
+    table = table or evals
+    # re-summarise from the per-sample records, so older eval files get newer metrics too
+    summ = {e: summarize(json.load(open(ROOT / "outputs" / "eval" / f"{e}.json"))["records"])
+            for e in dict.fromkeys(evals + table)}
     paths = []
 
-    metrics = [("valid_rate", "Valid solid rate"), ("mean_iou", "Mean 3D IoU"), ("success@0.75", "Success (IoU ≥ 0.75)")]
+    metrics = [("valid_rate", "Valid solid rate"), ("mean_iou", "Mean 3D IoU"), ("success@0.9", "Near-exact (IoU ≥ 0.9)")]
     fig, ax = plt.subplots(figsize=(9, 4.2))
     grouped_bars(ax, [m for m, _ in metrics], evals, {e: summ[e]["all"] for e in evals}, "{:.2f}")
     ax.set_xticklabels([t for _, t in metrics])
@@ -134,12 +138,12 @@ def plot_test(evals: list[str]) -> list[Path]:
     paths.append(path)
 
     # same numbers as a markdown table for the slides / report
-    keys = ["valid_rate", "mean_iou", "success@0.75", "success@0.5", "avg_completion_tokens"]
+    keys = ["valid_rate", "mean_iou", "success@0.5", "success@0.75", "success@0.9", "avg_completion_tokens"]
     lines = ["| model | " + " | ".join(keys) + " |", "|---" * (len(keys) + 1) + "|"]
-    for e in evals:
+    for e in table:
         lines.append(f"| {label(e)} | " + " | ".join(f"{summ[e]['all'][k]:.3f}" for k in keys) + " |")
     lines += ["", "| model | " + " | ".join(templates) + " |", "|---" * (len(templates) + 1) + "|"]
-    for e in evals:
+    for e in table:
         lines.append(f"| {label(e)} | " + " | ".join(f"{summ[e][t]['mean_iou']:.3f}" for t in templates) + " |")
     path = FIG_DIR / "test_table.md"
     path.write_text("\n".join(lines) + "\n")
@@ -150,14 +154,15 @@ def plot_test(evals: list[str]) -> list[Path]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", nargs="*", default=[])
-    ap.add_argument("--evals", nargs="*", default=[])
+    ap.add_argument("--evals", nargs="*", default=[], help="models in the bar charts")
+    ap.add_argument("--table", nargs="*", default=None, help="models in test_table.md (default: --evals)")
     args = ap.parse_args()
     setup()
     FIG_DIR.mkdir(parents=True, exist_ok=True)
     if args.runs:
         print(plot_curves(args.runs))
     if args.evals:
-        for p in plot_test(args.evals):
+        for p in plot_test(args.evals, args.table):
             print(p)
 
 

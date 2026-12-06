@@ -19,6 +19,7 @@ EXPS=(
   "exp2_shaped --reward shaped"
   "exp3_shaped_beta0 --reward shaped --beta 0"
   "exp4_shaped_g8 --reward shaped --num_generations 8"
+  "exp5_sharp --reward sharp --max_steps 100"
 )
 
 mkdir -p outputs/logs

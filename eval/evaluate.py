@@ -33,6 +33,7 @@ def summarize(records: list[dict]) -> dict:
             "exec_rate": sum(r["metrics"]["exec_ok"] for r in rs) / n,
             "valid_rate": sum(r["metrics"]["valid_solid"] for r in rs) / n,
             "mean_iou": sum(r["metrics"]["iou"] for r in rs) / n,
+            "success@0.9": sum(r["metrics"]["iou"] >= 0.9 for r in rs) / n,  # a box around a cylinder (pi/4) fails
             "success@0.75": sum(r["metrics"]["iou"] >= 0.75 for r in rs) / n,
             "success@0.5": sum(r["metrics"]["iou"] >= 0.5 for r in rs) / n,
             "mean_shaped_reward": sum(shaped_reward(r["metrics"]) for r in rs) / n,
