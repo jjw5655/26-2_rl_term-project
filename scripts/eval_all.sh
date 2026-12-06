@@ -14,7 +14,10 @@ fi
 
 [ -f outputs/eval/base.json ] || CUDA_VISIBLE_DEVICES=$GPU "$PY" -m eval.evaluate --name base
 for r in "${RUNS[@]}"; do
-  CUDA_VISIBLE_DEVICES=$GPU "$PY" -m eval.evaluate --name "$r" --adapter "outputs/$r/final"
+  [ -f "outputs/eval/$r.json" ] && continue
+  # a run started from an SFT adapter is evaluated with that adapter merged first
+  init=$("$PY" -c "import json, sys; print(json.load(open(sys.argv[1])).get('init_adapter') or '')" "outputs/$r/run_args.json")
+  CUDA_VISIBLE_DEVICES=$GPU "$PY" -m eval.evaluate --name "$r" --adapter $init "outputs/$r/final"
 done
 
 "$PY" -m eval.plot_results --runs "${RUNS[@]}" --evals base "${RUNS[@]}"

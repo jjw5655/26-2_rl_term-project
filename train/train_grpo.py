@@ -103,6 +103,8 @@ def main() -> None:
     ap.add_argument("--save_steps", type=int, default=50)
     ap.add_argument("--reward_workers", type=int, default=16)
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--init_adapter", default=None,
+                    help="LoRA adapter (e.g. from train_sft) merged into the model first; it is also the KL reference")
     args = ap.parse_args()
 
     out_dir = ROOT / "outputs" / args.run_name
@@ -136,6 +138,10 @@ def main() -> None:
         save_only_model=True,
     )
     model = Qwen2_5_VLForConditionalGeneration.from_pretrained(MODEL_ID, dtype=torch.bfloat16)
+    if args.init_adapter:
+        from peft import PeftModel
+
+        model = PeftModel.from_pretrained(model, args.init_adapter).merge_and_unload()
     peft_config = LoraConfig(r=args.lora_r, lora_alpha=2 * args.lora_r, lora_dropout=0.0,
                              target_modules=LORA_TARGETS, task_type="CAUSAL_LM")
     trainer = GRPOTrainer(

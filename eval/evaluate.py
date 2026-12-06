@@ -2,6 +2,7 @@
 
     python -m eval.evaluate --name base
     python -m eval.evaluate --name shaped --adapter outputs/exp2_shaped/checkpoint-300
+    python -m eval.evaluate --name sft_grpo --adapter outputs/sft_k10/final outputs/exp6/final   # merged in order
 
 Writes outputs/eval/<name>.json with a summary and every sample's reply and metrics.
 """
@@ -48,7 +49,7 @@ def summarize(records: list[dict]) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", required=True)
-    ap.add_argument("--adapter", default=None)
+    ap.add_argument("--adapter", nargs="*", default=[], help="LoRA adapters, merged in this order")
     ap.add_argument("--split", default="test")
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--batch_size", type=int, default=25)
@@ -60,10 +61,10 @@ def main() -> None:
 
     proc = load_processor()
     model = Qwen2_5_VLForConditionalGeneration.from_pretrained(MODEL_ID, dtype=torch.bfloat16, device_map="cuda")
-    if args.adapter:
+    for adapter in args.adapter:
         from peft import PeftModel
 
-        model = PeftModel.from_pretrained(model, args.adapter).merge_and_unload()
+        model = PeftModel.from_pretrained(model, adapter).merge_and_unload()
     model.eval()
 
     t0 = time.time()
