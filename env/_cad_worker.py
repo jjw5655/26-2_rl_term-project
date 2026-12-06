@@ -41,6 +41,16 @@ def centered(shape):
     return shape.translate(-shape.BoundingBox().center)
 
 
+def genus(shape) -> int:
+    """Number of through holes of a closed solid, from its Euler characteristic chi = 2 - 2g.
+
+    chi = V - E + sum over faces of (2 - number of wires): a face with k inner wires (holes
+    in it) is an annulus-like cell, not a disk. Seam edges keep periodic faces disk-like.
+    """
+    chi = len(shape.Vertices()) - len(shape.Edges()) + sum(2 - len(f.Wires()) for f in shape.Faces())
+    return (2 - chi) // 2
+
+
 def compare(pred, gt) -> dict:
     vp, vg = abs(pred.Volume()), abs(gt.Volume())
     out = {"pred_volume": vp, "gt_volume": vg}
@@ -56,6 +66,7 @@ def compare(pred, gt) -> dict:
     inter = abs(pred.intersect(gt).Volume())
     union = vp + vg - inter
     out["iou"] = min(max(inter / union, 0.0), 1.0) if union > 0 else 0.0
+    out["genus_pred"], out["genus_gt"] = genus(pred), genus(gt)
     return out
 
 

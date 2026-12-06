@@ -25,4 +25,18 @@ def sharp_reward(m: dict) -> float:
     return r
 
 
-REWARDS = {"sparse": sparse_reward, "shaped": shaped_reward, "sharp": sharp_reward}
+def topo_reward(m: dict) -> float:
+    """0.7 x shaped + 0.3 x through-hole similarity (g_min + 1) / (g_max + 1), g = genus.
+
+    3D IoU barely notices small holes: a flange drawn as a plain disk keeps IoU ~0.83.
+    Matching the number of through holes (block with hole: 1, flange: 1 + bolts) is
+    rewarded separately, with partial credit for getting some of them.
+    """
+    r = 0.7 * shaped_reward(m)
+    if m["valid_solid"] and "genus_pred" in m:
+        gp, gg = max(m["genus_pred"], 0), max(m["genus_gt"], 0)
+        r += 0.3 * (min(gp, gg) + 1) / (max(gp, gg) + 1)
+    return r
+
+
+REWARDS = {"sparse": sparse_reward, "shaped": shaped_reward, "sharp": sharp_reward, "topo": topo_reward}

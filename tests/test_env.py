@@ -7,7 +7,7 @@ from pathlib import Path
 
 from env.cad_executor import execute, execute_batch
 from env.prompt import SYSTEM_PROMPT, extract_code
-from env.reward import sharp_reward, shaped_reward, sparse_reward
+from env.reward import sharp_reward, shaped_reward, sparse_reward, topo_reward
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "test"
 
@@ -32,7 +32,7 @@ def test_gt_code_scores_one():
     for r, m in zip(rows, ms):
         assert m["valid_solid"] and close(m["iou"], 1.0), (r["id"], m)
         assert close(sparse_reward(m), 1.0) and close(shaped_reward(m), 1.0), (r["id"], m)
-        assert close(sharp_reward(m), 1.0), (r["id"], m)
+        assert close(sharp_reward(m), 1.0) and close(topo_reward(m), 1.0), (r["id"], m)
 
 
 def test_translation_invariant():
@@ -58,6 +58,16 @@ def test_bounding_box_hack():
     assert shaped_reward(m) > 0.85 and sharp_reward(m) < 0.6, (shaped_reward(m), sharp_reward(m))
 
 
+def test_missing_holes():
+    """A flange without its holes keeps a high IoU; the topology term must still mark it down."""
+    r = one_per_template()[4]  # flange
+    p = r["params"]
+    m = execute(f"import cadquery as cq\nresult = cq.Workplane('XY').circle({p['dia'] / 2}).extrude({p['t']})\n",
+                str(DATA / r["gt_step"]))
+    assert m["genus_pred"] == 0 and m["genus_gt"] == 1 + p["n_bolts"], m
+    assert m["iou"] > 0.7 and topo_reward(m) < shaped_reward(m) - 0.2, (m["iou"], topo_reward(m), shaped_reward(m))
+
+
 def test_rotation_is_penalized():
     r = one_per_template()[3]  # L-bracket
     m = execute(r["gt_code"] + "result = result.rotate((0, 0, 0), (0, 0, 1), 90)\n", str(DATA / r["gt_step"]))
@@ -79,7 +89,7 @@ def test_failures():
         for k, v in expect.items():
             assert m[k] == v, (name, m)
         assert close(shaped_reward(m), shaped) and sparse_reward(m) == 0.0, (name, m)
-        assert close(sharp_reward(m), shaped), (name, m)
+        assert close(sharp_reward(m), shaped) and close(topo_reward(m), 0.7 * shaped), (name, m)
 
 
 def test_timeout():
