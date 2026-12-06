@@ -20,7 +20,7 @@ from trl import GRPOConfig, GRPOTrainer
 
 from env.cad_executor import execute_batch
 from env.prompt import MODEL_ID, extract_code, load_processor, trl_prompt
-from env.reward import REWARDS, shaped_reward, sparse_reward
+from env.reward import REWARDS, sharp_reward, shaped_reward, sparse_reward
 
 ROOT = Path(__file__).resolve().parents[1]
 LORA_TARGETS = r".*language_model.*\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)"
@@ -62,6 +62,7 @@ def make_reward_func(kind: str, workers: int):
             # both rewards, whichever one is trained on, so runs can be compared on one scale
             log_metric("cad/sparse_reward", sum(map(sparse_reward, ms)) / n)
             log_metric("cad/shaped_reward", sum(map(shaped_reward, ms)) / n)
+            log_metric("cad/sharp_reward", sum(map(sharp_reward, ms)) / n)
             for t in sorted(set(template)):
                 ious = [m["iou"] for m, tt in zip(ms, template) if tt == t]
                 log_metric(f"cad_iou/{t}", sum(ious) / len(ious))

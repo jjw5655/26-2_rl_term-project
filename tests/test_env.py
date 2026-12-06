@@ -7,7 +7,7 @@ from pathlib import Path
 
 from env.cad_executor import execute, execute_batch
 from env.prompt import SYSTEM_PROMPT, extract_code
-from env.reward import shaped_reward, sparse_reward
+from env.reward import sharp_reward, shaped_reward, sparse_reward
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "test"
 
@@ -32,6 +32,7 @@ def test_gt_code_scores_one():
     for r, m in zip(rows, ms):
         assert m["valid_solid"] and close(m["iou"], 1.0), (r["id"], m)
         assert close(sparse_reward(m), 1.0) and close(shaped_reward(m), 1.0), (r["id"], m)
+        assert close(sharp_reward(m), 1.0), (r["id"], m)
 
 
 def test_translation_invariant():
@@ -46,6 +47,15 @@ def test_wrong_size_partial_credit():
     m = execute(f"import cadquery as cq\nresult = cq.Workplane('XY').box({w}, {d}, {h * 2})\n", str(DATA / r["gt_step"]))
     assert close(m["iou"], 0.5) and close(m["vol_sim"], 0.5), m
     assert 0.5 < shaped_reward(m) < 1.0 and close(sparse_reward(m), 0.5)
+
+
+def test_bounding_box_hack():
+    """A box with the cylinder's bounding box: IoU pi/4. `sharp` must leave a large gap to the real part."""
+    r = one_per_template()[1]  # cylinder
+    dia, h = r["params"]["dia"], r["params"]["h"]
+    m = execute(f"import cadquery as cq\nresult = cq.Workplane('XY').box({dia}, {dia}, {h})\n", str(DATA / r["gt_step"]))
+    assert abs(m["iou"] - 3.14159 / 4) < 0.01, m
+    assert shaped_reward(m) > 0.85 and sharp_reward(m) < 0.6, (shaped_reward(m), sharp_reward(m))
 
 
 def test_rotation_is_penalized():
@@ -69,6 +79,7 @@ def test_failures():
         for k, v in expect.items():
             assert m[k] == v, (name, m)
         assert close(shaped_reward(m), shaped) and sparse_reward(m) == 0.0, (name, m)
+        assert close(sharp_reward(m), shaped), (name, m)
 
 
 def test_timeout():
