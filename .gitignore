@@ -9,3 +9,4 @@ data/train/
 data/test/
 *.step
 *.stl
+checkpoints/

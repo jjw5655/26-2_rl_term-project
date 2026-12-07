@@ -7,7 +7,7 @@
 # the SFT policy puts cylinders and flanges in reach. Logs: outputs/logs/<run>.log
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PY=${PY:-/home/jiwon/miniconda3/envs/26-2_rl/bin/python}
+PY=${PY:-python}
 HOURS=${1:?max hours per run}
 shift
 GPUS=("$@")

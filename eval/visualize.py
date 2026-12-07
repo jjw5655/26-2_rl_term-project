@@ -46,15 +46,25 @@ def main() -> None:
     ap.add_argument("--split", default="test")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
-    setup()
 
     data_dir = ROOT / "data" / args.split
     evals = {m: json.load(open(ROOT / "outputs" / "eval" / f"{m}.json"))["records"] for m in args.models}
     ids = args.ids or pick_rows(evals, args.n)
-    recs = {m: {r["id"]: r for r in rs} for m, rs in evals.items()}
-    meta = {json.loads(l)["id"]: json.loads(l) for l in open(data_dir / "index.jsonl")}
+    codes = {m: {r["id"]: r["code"] for r in rs} for m, rs in evals.items()}
+    out = Path(args.out) if args.out else ROOT / "outputs" / "figures" / f"qualitative_{'_vs_'.join(args.models)}.png"
+    draw(ids, codes, data_dir, out)
+    print(out, ids)
 
-    cols = 2 + len(args.models)
+
+def draw(ids: list[str], codes: dict[str, dict[str, str]], data_dir: Path, out: Path) -> None:
+    """Save the figure: one row per sample id, columns drawing | ground truth | one per model.
+
+    `codes` maps a model name (its label and color come from eval/style.py) to {sample id: code}.
+    """
+    setup()
+    models = list(codes)
+    meta = {json.loads(l)["id"]: json.loads(l) for l in open(data_dir / "index.jsonl")}
+    cols = 2 + len(models)
     fig, axes = plt.subplots(len(ids), cols, figsize=(3.0 * cols, 3.25 * len(ids)), squeeze=False,
                              gridspec_kw={"wspace": 0.04, "hspace": 0.22})
     for ax in axes.flat:
@@ -71,9 +81,9 @@ def main() -> None:
             d.mkdir()
             assert execute(meta[sid]["gt_code"], gt_step, export_dir=str(d))["valid_solid"]
             panels = {"gt": (trimesh.load(d / "gt.stl"), None)}
-            for m in args.models:
+            for m in models:
                 (d / "pred.stl").unlink(missing_ok=True)  # never show a mesh left by an earlier run
-                met = execute(recs[m][sid]["code"], gt_step, export_dir=str(d))
+                met = execute(codes[m][sid], gt_step, export_dir=str(d))
                 ok = met["valid_solid"] and (d / "pred.stl").exists()
                 panels[m] = (trimesh.load(d / "pred.stl") if ok else None, met)
 
@@ -94,12 +104,11 @@ def main() -> None:
                 if met is not None:
                     ax.text(0.5, -0.02, f"IoU {met['iou']:.2f}", transform=ax.transAxes, ha="center", va="top",
                             fontsize=11, color=TEXT)
-        for c, name in enumerate(["Input drawing", label("gt")] + [label(m) for m in args.models]):
+        for c, name in enumerate(["Input drawing", label("gt")] + [label(m) for m in models]):
             axes[0, c].set_title(name, fontsize=12, color=TEXT, pad=8)
-    out = Path(args.out) if args.out else ROOT / "outputs" / "figures" / f"qualitative_{'_vs_'.join(args.models)}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out)
-    print(out, ids)
+    plt.close(fig)
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@
 # TensorBoard: tensorboard --logdir outputs
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PY=${PY:-/home/jiwon/miniconda3/envs/26-2_rl/bin/python}
+PY=${PY:-python}
 HOURS=${1:?max hours per run}
 shift
 GPUS=("$@")

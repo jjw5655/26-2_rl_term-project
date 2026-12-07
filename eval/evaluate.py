@@ -47,6 +47,29 @@ def summarize(records: list[dict]) -> dict:
     return {"all": agg(records), **{t: agg(rs) for t, rs in by_t.items()}}
 
 
+def load_model(adapters: list[str]):
+    """Base model in bf16 on the GPU with the LoRA adapters merged in, in the given order."""
+    for adapter in adapters:
+        if not (Path(adapter) / "adapter_config.json").exists():
+            raise SystemExit(f"no LoRA adapter at {adapter} (download the checkpoints first, see README)")
+    model = Qwen2_5_VLForConditionalGeneration.from_pretrained(MODEL_ID, dtype=torch.bfloat16, device_map="cuda")
+    for adapter in adapters:
+        from peft import PeftModel
+
+        model = PeftModel.from_pretrained(model, adapter).merge_and_unload()
+    return model.eval()
+
+
+def generate(model, proc, images: list, max_new_tokens: int = 512) -> tuple[list[str], list[int]]:
+    """Greedy replies for one batch of drawings, and the number of generated tokens of each."""
+    texts = [proc.apply_chat_template(hf_messages(im), tokenize=False, add_generation_prompt=True) for im in images]
+    inp = proc(text=texts, images=images, return_tensors="pt", padding=True).to(model.device)
+    with torch.no_grad():
+        out = model.generate(**inp, max_new_tokens=max_new_tokens, do_sample=False)
+    gen = out[:, inp["input_ids"].shape[1] :]
+    return proc.batch_decode(gen, skip_special_tokens=True), (gen != proc.tokenizer.pad_token_id).sum(1).tolist()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", required=True)
@@ -61,25 +84,15 @@ def main() -> None:
     rows = [json.loads(line) for line in open(data_dir / "index.jsonl")][: args.limit]
 
     proc = load_processor()
-    model = Qwen2_5_VLForConditionalGeneration.from_pretrained(MODEL_ID, dtype=torch.bfloat16, device_map="cuda")
-    for adapter in args.adapter:
-        from peft import PeftModel
-
-        model = PeftModel.from_pretrained(model, adapter).merge_and_unload()
-    model.eval()
+    model = load_model(args.adapter)
 
     t0 = time.time()
     replies, n_tokens = [], []
     for i in range(0, len(rows), args.batch_size):
-        batch = rows[i : i + args.batch_size]
-        images = [Image.open(data_dir / r["image"]).convert("RGB") for r in batch]
-        texts = [proc.apply_chat_template(hf_messages(im), tokenize=False, add_generation_prompt=True) for im in images]
-        inp = proc(text=texts, images=images, return_tensors="pt", padding=True).to(model.device)
-        with torch.no_grad():
-            out = model.generate(**inp, max_new_tokens=args.max_new_tokens, do_sample=False)
-        gen = out[:, inp["input_ids"].shape[1] :]
-        replies += proc.batch_decode(gen, skip_special_tokens=True)
-        n_tokens += (gen != proc.tokenizer.pad_token_id).sum(1).tolist()
+        images = [Image.open(data_dir / r["image"]).convert("RGB") for r in rows[i : i + args.batch_size]]
+        rep, n = generate(model, proc, images, args.max_new_tokens)
+        replies += rep
+        n_tokens += n
         print(f"generated {len(replies)}/{len(rows)}  ({time.time() - t0:.0f}s)", flush=True)
 
     codes = [extract_code(r) for r in replies]

@@ -4,7 +4,7 @@
 #   scripts/eval_all.sh <gpu> [run ...]      # default runs: every outputs/exp*/final
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PY=${PY:-/home/jiwon/miniconda3/envs/26-2_rl/bin/python}
+PY=${PY:-python}
 GPU=${1:?gpu id}
 shift
 if [ $# -gt 0 ]; then RUNS=("$@"); else
