@@ -123,12 +123,14 @@
 
 ## 7. 재현
 
+학습 없이 공개 체크포인트(`exp7_sft_shaped`, `sft_k10`, `exp1_sparse`)로 추론과 Test 평가만 재현하는 방법은 [README](../README.md#체크포인트로-추론-재현-학습-없이)에 있다. 처음부터 학습하는 순서:
+
 ```bash
 python -m data.generate_dataset --split train --per_template 100 --seed 0
 python -m data.generate_dataset --split test --per_template 20 --seed 1 --exclude data/train/index.jsonl
 python -m tests.test_env
 CUDA_VISIBLE_DEVICES=0 python -m eval.evaluate --name base
-scripts/run_experiments.sh 7 0 1 2 3          # 1차: Exp1~5
+scripts/run_experiments.sh 7 0 1 2 3 4        # 1차: Exp1~5
 scripts/run_sft_experiments.sh 5 0 1 2 3      # 2차: SFT 50개 → Exp6~9
 scripts/eval_all.sh 0                         # Test 평가 + 그림
 ```
@@ -140,4 +142,4 @@ scripts/eval_all.sh 0                         # Test 평가 + 그림
 | 모델별 Test 결과 (샘플별 생성 코드 · IoU 포함) | `outputs/eval/<모델>.json` |
 | 그림 · 표 | `outputs/figures/` (이 문서의 그림은 `docs/figures/`에 복사본) |
 | 학습 로그 | `outputs/logs/<실험>.log`, TensorBoard `outputs/<실험>/runs/` |
-| LoRA 어댑터 | `outputs/<실험>/final` (Exp5는 `checkpoint-100`) |
+| LoRA 어댑터 | `outputs/<실험>/final` (Exp5는 `checkpoint-100`). 위 3개는 GitHub Release의 `checkpoints.zip` |
