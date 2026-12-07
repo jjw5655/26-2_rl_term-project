@@ -2,7 +2,7 @@
 
 GRPO fine-tuning of `Qwen2.5-VL-3B-Instruct` to turn an orthographic engineering drawing
 (TOP / FRONT / RIGHT views with dimensions) into executable CadQuery code, rewarded by
-3D IoU against the ground-truth B-Rep. Plan and results: [docs/](docs/term_project_plan_vlm_rl_for_2d_to_3d_b_rep_generation.md).
+3D IoU against the ground-truth B-Rep. Plan: [docs/term_project_plan_vlm_rl_for_2d_to_3d_b_rep_generation.md](docs/term_project_plan_vlm_rl_for_2d_to_3d_b_rep_generation.md), results: [docs/term_project_results.md](docs/term_project_results.md).
 
 ## Setup
 
@@ -39,4 +39,4 @@ scripts/eval_all.sh 0
 
 GRPO from the base model learns to read the dimensions but settles on a box for every
 drawing; starting from the SFT policy fixes cylinders and flanges. Results and analysis:
-[docs/](docs/term_project_plan_vlm_rl_for_2d_to_3d_b_rep_generation.md).
+[docs/term_project_results.md](docs/term_project_results.md).
